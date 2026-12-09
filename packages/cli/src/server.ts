@@ -4,7 +4,7 @@ import { constants as fsConstants } from "node:fs";
 import { access, lstat, mkdir, mkdtemp, readdir, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import type { Readable, Writable } from "node:stream";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import open from "open";
 import { compileView, compileSource } from "./compile.js";
 import type { CloseReason } from "./ipc.js";
@@ -110,14 +110,17 @@ const LINUX_CHROMIUM_COMMANDS = [
   "brave-browser",
 ];
 
-async function resolveOnPath(
+export async function resolveOnPath(
   command: string,
   accessImpl: typeof access,
 ): Promise<string | null> {
   const pathEnv = process.env.PATH;
   if (!pathEnv) return null;
   for (const dir of pathEnv.split(delimiter)) {
-    if (!dir) continue;
+    // Skip empty and relative segments (`.`, `bin`): a relative candidate
+    // resolves against the cwd, so a planted `google-chrome` in an untrusted
+    // checkout would be spawned instead of the real browser.
+    if (!dir || !isAbsolute(dir)) continue;
     const candidate = join(dir, command);
     if (await isExecutable(candidate, accessImpl)) return candidate;
   }
@@ -447,6 +450,14 @@ async function openInAppMode(
         `ui-leaf: could not create persistent profile dir '${userDataDir}': ${msg}. Falling back to a default-browser tab; the session will not persist.\n`,
       );
       return null;
+    }
+    if (debugPort !== undefined) {
+      // Documented footgun: the unauthenticated CDP endpoint hands any local
+      // process every cookie in the persistent profile. Not refused (callers
+      // rely on the combination for DRM/SSO overlays), but never silent.
+      process.stderr.write(
+        `ui-leaf: warning: debugPort is combined with a persistent profile ('${userDataDir}'). The remote-debugging endpoint has no authentication: any local process can read this profile's cookies and sessions while the window is open.\n`,
+      );
     }
   } else {
     userDataDir = await mkdtemp(join(tmpdir(), TEMP_PROFILE_PREFIX));
@@ -1220,8 +1231,14 @@ export async function startDevServer(opts: DevServerOptions): Promise<DevServer>
       // sensitive: keep it out of the browser's HTTP cache and any proxy.
       // Built before the DNS-rebinding gate so its 403 carries them too
       // (#107).
+      // X-Frame-Options / nosniff ride on every response regardless of the
+      // csp setting, so csp: "off" (or a raw CSP without frame-ancestors)
+      // doesn't reopen clickjacking of mutation controls. A CSP that sets
+      // frame-ancestors takes precedence over X-Frame-Options in browsers.
       const headers: Record<string, string> = {
         "Cache-Control": "no-store, private",
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
       };
       if (cspHeader) {
         headers["Content-Security-Policy"] = cspHeader;

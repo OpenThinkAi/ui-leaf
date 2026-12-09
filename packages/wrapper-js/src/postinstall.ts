@@ -260,7 +260,9 @@ async function main(): Promise<void> {
     const binaryDest = path.join(BIN_DIR, target.binary);
     await installFromEnvPath(envPath, binaryDest);
     await writeSentinel(version, `env-override:${target.artifact}`);
-    console.log(`ui-leaf: installed from UI_LEAF_BINARY_PATH (${envPath})`);
+    console.log(
+      `ui-leaf: installed from UI_LEAF_BINARY_PATH (${envPath}); checksum verification skipped for this override`
+    );
     return;
   }
 

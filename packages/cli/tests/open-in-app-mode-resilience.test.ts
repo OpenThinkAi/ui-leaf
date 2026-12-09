@@ -110,7 +110,7 @@ function makeFakeChildEmittingError(label: string): FakeChildProcess {
 // files see the real implementation.
 const ORIGINAL_PROCESS_KILL = process.kill.bind(process);
 
-const { startDevServer } = await import("../src/server.ts");
+const { startDevServer, resolveOnPath } = await import("../src/server.ts");
 type Srv = Awaited<ReturnType<typeof startDevServer>>;
 
 let server: Srv | null = null;
@@ -424,6 +424,93 @@ describe("persistent profile (ui-leaf#63)", () => {
     },
     30_000,
   );
+});
+
+describe("debugPort + persistent profile warning", () => {
+  const profileDir = join(
+    tmpdir(),
+    `ui-leaf-test-profile-dbg-${process.pid}-${Date.now()}`,
+  );
+
+  afterEach(async () => {
+    await rm(profileDir, { recursive: true, force: true });
+  });
+
+  const launchCapturingStderr = async (
+    opts: { profile?: { dir: string }; debugPort?: number },
+  ): Promise<string> => {
+    const stderrWrites: string[] = [];
+    const realStderrWrite = process.stderr.write.bind(process.stderr);
+    // biome-ignore lint/suspicious/noExplicitAny: stderr.write is overloaded
+    process.stderr.write = ((chunk: any) => {
+      stderrWrites.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+    try {
+      server = await startDevServer({
+        _env: {},
+        view: "trivial",
+        viewsRoot: VIEWS_ROOT,
+        data: {},
+        port: 0,
+        openBrowser: true,
+        shell: "app",
+        ...opts,
+        heartbeatTimeoutMs: 75_000,
+        startupGraceMs: 0,
+        silent: true,
+        _spawn: fakeSpawn,
+        _fsAccess: fakeAccess,
+      });
+      await new Promise((r) => setImmediate(r));
+    } finally {
+      process.stderr.write = realStderrWrite;
+    }
+    return stderrWrites.join("");
+  };
+
+  test(
+    "warns on stderr when debugPort is combined with a persistent profile",
+    async () => {
+      const stderr = await launchCapturingStderr({
+        profile: { dir: profileDir },
+        debugPort: 9333,
+      });
+      expect(spawnLog).toHaveLength(1);
+      expect(spawnLog[0]!.args).toContain("--remote-debugging-port=9333");
+      expect(stderr).toContain("debugPort is combined with a persistent profile");
+    },
+    30_000,
+  );
+
+  test(
+    "does not warn for debugPort with a throwaway profile",
+    async () => {
+      const stderr = await launchCapturingStderr({ debugPort: 9333 });
+      expect(stderr).not.toContain("persistent profile");
+    },
+    30_000,
+  );
+});
+
+describe("resolveOnPath", () => {
+  const realPath = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = realPath;
+  });
+
+  test("skips relative PATH segments", async () => {
+    const sep = IS_WIN ? ";" : ":";
+    const absDir = IS_WIN ? "C:\\abs\\bin" : "/abs/bin";
+    process.env.PATH = [".", "bin", "", absDir].join(sep);
+    const probed: string[] = [];
+    const access = (async (path: unknown): Promise<void> => {
+      probed.push(String(path));
+    }) as typeof import("node:fs/promises").access;
+    const resolved = await resolveOnPath("google-chrome", access);
+    expect(resolved).toBe(join(absDir, "google-chrome"));
+    expect(probed).toEqual([join(absDir, "google-chrome")]);
+  });
 });
 
 describe("temp profile cleanup (AGT-2354)", () => {
