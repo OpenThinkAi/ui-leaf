@@ -5,8 +5,30 @@ changes that have landed on `main` but are not yet released.
 
 ## Unreleased
 
+## 1.9.0 — 2026-12-09
+
+Minor bump: the new `UI_LEAF_PRINT_URL` environment variable adds public
+surface. Two behaviour changes (framing headers on every response, token URL
+printed only to a terminal), see below and `RELEASE_NOTES_v1.9.0.md`.
+
 ### Security
 
+- **`X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff` on every
+  response (AGT-2944). Behaviour change.** They are sent whatever `csp` is
+  set to. Framing a view under `csp: "off"` now needs a raw CSP that sets
+  `frame-ancestors` (which browsers honour over `X-Frame-Options`).
+- **Warning when `debugPort` is combined with a persistent `profile`
+  (AGT-2944).** Written to stderr on every such launch; the launch still
+  goes ahead.
+- **Relative `PATH` entries are skipped** when resolving the Linux Chromium
+  binary, so a `.` or empty segment can't pick up a binary from the working
+  directory (AGT-2944).
+- **Postinstall says when `UI_LEAF_BINARY_PATH` skips checksum
+  verification** (AGT-2944).
+- **CI hardening (AGT-2944).** `test.yml` installs with `--ignore-scripts`
+  and builds the React bundles explicitly. The bot-PR-to-issue workflow gates
+  on the PR author rather than `github.actor` and links the PR instead of
+  copying its body into the issue.
 - **npm publishing is bound to the `npm-publish` environment.** The
   publish workflow's `publish` job (the only one holding `id-token: write`)
   now runs in the `npm-publish` GitHub Environment, which accepts only
