@@ -1508,7 +1508,8 @@ export async function startDevServer(opts: DevServerOptions): Promise<DevServer>
         // stderr isn't a terminal (log file, CI, captured pipe): keep the
         // token out of it. The fragment-free URL carries no secret.
         process.stderr.write(
-          `ui-leaf: not launching a browser (${reason}). Serving at ${url}/ — the #token URL is only printed to a terminal; set UI_LEAF_PRINT_URL=1 to print it here.\n` +
+          `ui-leaf: not launching a browser (${reason}). Serving at ${url}/ (the page won't work without its #token fragment).\n` +
+            `ui-leaf: the #token URL is only printed to a terminal; set UI_LEAF_PRINT_URL=1 to print it here.\n` +
             tunnelHint,
         );
       }

@@ -241,6 +241,7 @@ describe("environment-level launch suppression", () => {
       const out = stderr.output();
       expect(out).toContain("UI_LEAF_NO_OPEN is set");
       expect(out).not.toContain("#token=");
+      expect(out).not.toMatch(/[0-9a-f]{64}/);
       expect(out).toContain(`http://127.0.0.1:${server.port}/`);
       expect(out).toContain("UI_LEAF_PRINT_URL=1");
       expect(out).toContain(`ssh -L ${server.port}:127.0.0.1:${server.port}`);

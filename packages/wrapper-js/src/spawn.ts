@@ -48,7 +48,7 @@ function defaultBinaryPath(): string {
  * binary can't see whether the user's stderr is a terminal. When it is, and
  * stderr is being forwarded, set `UI_LEAF_PRINT_URL=1` so a suppressed
  * launch (`UI_LEAF_NO_OPEN` / SSH) still shows the tokened URL there. An
- * explicit `UI_LEAF_PRINT_URL` from the caller always wins.
+ * explicit `UI_LEAF_PRINT_URL` from the caller always wins. Exported for tests.
  */
 export function childEnv(
   env: NodeJS.ProcessEnv,

@@ -328,7 +328,9 @@ terminal.
 
 Set `UI_LEAF_PRINT_URL=1` if you scrape the URL from a non-terminal stderr,
 e.g. a smoke test that spawns the binary with `UI_LEAF_NO_OPEN=1` and reads
-the token to call `/api/data`.
+the token to call `/api/data`. Values follow the same rule as `UI_LEAF_NO_OPEN`: only
+`0`/`false`/`no` count as off (so `off` prints). A CLI that tees its own
+terminal stderr into a file should set `UI_LEAF_PRINT_URL=0`.
 
 ## JS wrapper API
 
