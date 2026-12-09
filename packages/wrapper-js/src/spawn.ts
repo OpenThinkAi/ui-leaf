@@ -44,6 +44,23 @@ function defaultBinaryPath(): string {
 }
 
 /**
+ * Environment for the binary. Its stderr is a pipe into this process, so the
+ * binary can't see whether the user's stderr is a terminal. When it is, and
+ * stderr is being forwarded, set `UI_LEAF_PRINT_URL=1` so a suppressed
+ * launch (`UI_LEAF_NO_OPEN` / SSH) still shows the tokened URL there. An
+ * explicit `UI_LEAF_PRINT_URL` from the caller always wins. Exported for tests.
+ */
+export function childEnv(
+  env: NodeJS.ProcessEnv,
+  silent: boolean,
+  stderrIsTTY: boolean,
+): NodeJS.ProcessEnv {
+  if ((env.UI_LEAF_PRINT_URL ?? "").trim() !== "") return env;
+  if (silent || !stderrIsTTY) return env;
+  return { ...env, UI_LEAF_PRINT_URL: "1" };
+}
+
+/**
  * Spawn the ui-leaf binary and return a handle for driving it. Synchronous —
  * the child is starting up in the background; await `.ready` for the URL.
  */
@@ -54,6 +71,7 @@ export function spawnUiLeaf(config: SpawnConfig): SpawnedHandle {
   const child = spawn(binaryPath, ["mount"], {
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
+    env: childEnv(process.env, silent, process.stderr.isTTY === true),
   });
 
   const mountId = randomUUID();

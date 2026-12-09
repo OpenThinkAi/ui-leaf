@@ -989,6 +989,12 @@ export interface DevServerOptions {
    * production.
    */
   _env?: Record<string, string | undefined>;
+  /**
+   * Test seam: whether stderr counts as a terminal for
+   * {@link shouldPrintTokenUrl}. Defaults to `process.stderr.isTTY`.
+   * Never set this in production.
+   */
+  _stderrIsTTY?: boolean;
 }
 
 export type { CloseReason };
@@ -1079,7 +1085,10 @@ export type OpenSuppressionReason = "env" | "ssh";
  * without the `#token=` fragment the page renders but /mutate, /events,
  * /api/data and /heartbeat all 401. Printing the token to the terminal is
  * an accepted trade-off: the server is loopback-bound + Host-checked, and
- * the terminal is the same trust domain that spawned the mount.
+ * the terminal is the same trust domain that spawned the mount. Whether the
+ * token is actually printed is decided by {@link shouldPrintTokenUrl}: only
+ * to a terminal unless `UI_LEAF_PRINT_URL` opts in, so it doesn't land in
+ * log files or CI output.
  */
 export function resolveOpenSuppression(
   env: Record<string, string | undefined>,
@@ -1091,6 +1100,30 @@ export function resolveOpenSuppression(
   }
   if ((env.SSH_CONNECTION ?? "") !== "" || (env.SSH_TTY ?? "") !== "") return "ssh";
   return null;
+}
+
+/**
+ * Whether the suppressed-launch notice may carry the `#token=` URL.
+ *
+ * - `UI_LEAF_PRINT_URL` set to anything except `0`/`false`/`no` → print,
+ *   even when stderr is not a terminal (for consumers and smoke tests that
+ *   scrape the URL from a pipe).
+ * - `UI_LEAF_PRINT_URL` set to `0`/`false`/`no` → never print.
+ * - Otherwise → print only when stderr is a TTY, so the token doesn't end
+ *   up in log files, CI output or a parent process's captured stderr.
+ *
+ * The JS wrapper pipes the binary's stderr, so it sets `UI_LEAF_PRINT_URL=1`
+ * for the child when its own stderr is a TTY and forwarding is on.
+ */
+export function shouldPrintTokenUrl(
+  env: Record<string, string | undefined>,
+  stderrIsTTY: boolean,
+): boolean {
+  const raw = env.UI_LEAF_PRINT_URL?.trim().toLowerCase();
+  if (raw !== undefined && raw !== "") {
+    return !(raw === "0" || raw === "false" || raw === "no");
+  }
+  return stderrIsTTY;
 }
 
 export async function startDevServer(opts: DevServerOptions): Promise<DevServer> {
@@ -1122,6 +1155,7 @@ export async function startDevServer(opts: DevServerOptions): Promise<DevServer>
     _sweepStaleProfiles: sweepStaleProfilesImpl = sweepStaleChromeProfiles,
     _appWatch: appWatchOpts = {},
     _env = process.env as Record<string, string | undefined>,
+    _stderrIsTTY = process.stderr.isTTY === true,
   } = opts;
   const cspHeader = resolveCsp(csp);
   const allowedHostSet = new Set<string>(DEFAULT_LOOPBACK_HOSTNAMES);
@@ -1459,14 +1493,26 @@ export async function startDevServer(opts: DevServerOptions): Promise<DevServer>
     // Environment-level launch suppression (UI_LEAF_NO_OPEN / SSH session).
     // Resolved once so the initial open and every reopen() behave the same.
     const openSuppression = resolveOpenSuppression(_env);
+    const printTokenUrl = shouldPrintTokenUrl(_env, _stderrIsTTY);
     const announceSuppressedOpen = (): void => {
       const reason =
         openSuppression === "env" ? "UI_LEAF_NO_OPEN is set" : "SSH session detected";
-      process.stderr.write(
-        `ui-leaf: not launching a browser (${reason}). Open this URL — the #token fragment is required:\n` +
-          `  ${openUrl}\n` +
-          `ui-leaf: from another device, tunnel first: ssh -L ${actualPort}:127.0.0.1:${actualPort} <this-host>\n`,
-      );
+      const tunnelHint = `ui-leaf: from another device, tunnel first: ssh -L ${actualPort}:127.0.0.1:${actualPort} <this-host>\n`;
+      if (printTokenUrl) {
+        process.stderr.write(
+          `ui-leaf: not launching a browser (${reason}). Open this URL — the #token fragment is required:\n` +
+            `  ${openUrl}\n` +
+            tunnelHint,
+        );
+      } else {
+        // stderr isn't a terminal (log file, CI, captured pipe): keep the
+        // token out of it. The fragment-free URL carries no secret.
+        process.stderr.write(
+          `ui-leaf: not launching a browser (${reason}). Serving at ${url}/ (the page won't work without its #token fragment).\n` +
+            `ui-leaf: the #token URL is only printed to a terminal; set UI_LEAF_PRINT_URL=1 to print it here.\n` +
+            tunnelHint,
+        );
+      }
     };
 
     // Ask a Chrome whose windows are all gone to quit (ui-leaf#101). Graceful

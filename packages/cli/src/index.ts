@@ -88,7 +88,10 @@ export interface MountOptions {
    * an SSH session (`SSH_CONNECTION`/`SSH_TTY`) auto-suppresses — a
    * browser opening on the remote desktop is never what an SSH user
    * wants. When suppressed, the full tokened URL is printed to stderr so
-   * the user can open it manually, typically through an SSH tunnel.
+   * the user can open it manually, typically through an SSH tunnel — but
+   * only when stderr is a terminal, unless `UI_LEAF_PRINT_URL=1` opts in
+   * (`UI_LEAF_PRINT_URL=0` never prints it). Off a terminal the notice
+   * carries the fragment-free URL instead.
    * `UI_LEAF_NO_OPEN=0` overrides the SSH auto-detection.
    */
   openBrowser?: boolean;
@@ -278,6 +281,12 @@ export interface MountOptions {
    * Never set this in production.
    */
   _env?: Record<string, string | undefined>;
+  /**
+   * Test seam: whether stderr counts as a terminal when deciding to print
+   * the tokened URL. Defaults to `process.stderr.isTTY`.
+   * Never set this in production.
+   */
+  _stderrIsTTY?: boolean;
 }
 
 export interface MountedView {
@@ -365,6 +374,7 @@ export async function mount(opts: MountOptions): Promise<MountedView> {
     _heartbeatCheckIntervalMs: opts._heartbeatCheckIntervalMs,
     _opener: opts._opener,
     _env: opts._env,
+    _stderrIsTTY: opts._stderrIsTTY,
   });
 
   const onSignal = (signal: NodeJS.Signals): void => {

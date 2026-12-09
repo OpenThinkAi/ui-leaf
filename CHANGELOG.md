@@ -14,6 +14,20 @@ changes that have landed on `main` but are not yet released.
   `publish.yml` plus that environment. Renaming either breaks publishing
   until the npm side is updated.
 
+### Changed
+
+- **The tokened view URL is printed only to a terminal (AGT-2944).** When
+  `UI_LEAF_NO_OPEN` or an SSH session suppresses the browser launch, the
+  stderr notice now carries the `#token=` URL only if stderr is a TTY. Into a
+  pipe, log file or CI output it shows the fragment-free URL and a hint
+  instead. New `UI_LEAF_PRINT_URL`: `1` prints the token URL even off a
+  terminal (for consumers and smoke tests that scrape it), `0` never prints
+  it. The JS wrapper sets `UI_LEAF_PRINT_URL=1` for the binary when its own
+  stderr is a terminal and `silent` is off, so `mount()`-based CLIs behave as
+  before in an SSH terminal. **Action needed** only if you spawn the binary
+  (or a `mount()` CLI) with stderr captured and parse the token from it: set
+  `UI_LEAF_PRINT_URL=1`.
+
 ### Fixed
 
 - **The DNS-rebinding 403 now carries `Cache-Control: no-store, private`

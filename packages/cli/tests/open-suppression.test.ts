@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   startDevServer,
   resolveOpenSuppression,
+  shouldPrintTokenUrl,
   type DevServer,
 } from "../src/server.ts";
 
@@ -83,16 +84,38 @@ describe("resolveOpenSuppression", () => {
   });
 });
 
+// ── shouldPrintTokenUrl — pure resolution table ─────────────────────────────
+
+describe("shouldPrintTokenUrl", () => {
+  test("unset → follows stderr TTY", () => {
+    expect(shouldPrintTokenUrl({}, true)).toBe(true);
+    expect(shouldPrintTokenUrl({}, false)).toBe(false);
+    expect(shouldPrintTokenUrl({ UI_LEAF_PRINT_URL: "" }, false)).toBe(false);
+  });
+
+  test("UI_LEAF_PRINT_URL truthy → prints even off a TTY", () => {
+    expect(shouldPrintTokenUrl({ UI_LEAF_PRINT_URL: "1" }, false)).toBe(true);
+    expect(shouldPrintTokenUrl({ UI_LEAF_PRINT_URL: " yes " }, false)).toBe(true);
+  });
+
+  test("UI_LEAF_PRINT_URL falsy → never prints, even on a TTY", () => {
+    for (const v of ["0", "false", "no", "NO"]) {
+      expect(shouldPrintTokenUrl({ UI_LEAF_PRINT_URL: v }, true)).toBe(false);
+    }
+  });
+});
+
 // ── startDevServer integration — launch vs stderr notice ────────────────────
 
 describe("environment-level launch suppression", () => {
   test(
-    "UI_LEAF_NO_OPEN suppresses the launch and prints the tokened URL to stderr",
+    "UI_LEAF_NO_OPEN suppresses the launch and prints the tokened URL to a TTY stderr",
     async () => {
       let openerCalls = 0;
       const stderr = captureStderr();
       server = await startDevServer({
         _env: { UI_LEAF_NO_OPEN: "1" },
+        _stderrIsTTY: true,
         view: "trivial",
         viewsRoot: VIEWS_ROOT,
         data: {},
@@ -189,6 +212,87 @@ describe("environment-level launch suppression", () => {
 
       expect(openerCalls).toBe(0);
       expect(stderr.output()).not.toContain("UI_LEAF_NO_OPEN");
+    },
+    30_000,
+  );
+
+  test(
+    "non-TTY stderr gets the notice without the token",
+    async () => {
+      let openerCalls = 0;
+      const stderr = captureStderr();
+      server = await startDevServer({
+        _env: { UI_LEAF_NO_OPEN: "1" },
+        _stderrIsTTY: false,
+        view: "trivial",
+        viewsRoot: VIEWS_ROOT,
+        data: {},
+        port: 0,
+        openBrowser: true,
+        heartbeatTimeoutMs: 75_000,
+        startupGraceMs: 0,
+        silent: true,
+        _opener: async () => {
+          openerCalls += 1;
+        },
+      });
+
+      expect(openerCalls).toBe(0);
+      const out = stderr.output();
+      expect(out).toContain("UI_LEAF_NO_OPEN is set");
+      expect(out).not.toContain("#token=");
+      expect(out).not.toMatch(/[0-9a-f]{64}/);
+      expect(out).toContain(`http://127.0.0.1:${server.port}/`);
+      expect(out).toContain("UI_LEAF_PRINT_URL=1");
+      expect(out).toContain(`ssh -L ${server.port}:127.0.0.1:${server.port}`);
+    },
+    30_000,
+  );
+
+  test(
+    "UI_LEAF_PRINT_URL=1 prints the tokened URL to a non-TTY stderr",
+    async () => {
+      const stderr = captureStderr();
+      server = await startDevServer({
+        _env: { UI_LEAF_NO_OPEN: "1", UI_LEAF_PRINT_URL: "1" },
+        _stderrIsTTY: false,
+        view: "trivial",
+        viewsRoot: VIEWS_ROOT,
+        data: {},
+        port: 0,
+        openBrowser: true,
+        heartbeatTimeoutMs: 75_000,
+        startupGraceMs: 0,
+        silent: true,
+        _opener: async () => {},
+      });
+
+      expect(stderr.output()).toMatch(/http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{64}/);
+    },
+    30_000,
+  );
+
+  test(
+    "UI_LEAF_PRINT_URL=0 keeps the token off a TTY stderr",
+    async () => {
+      const stderr = captureStderr();
+      server = await startDevServer({
+        _env: { SSH_CONNECTION: "10.0.0.1 1 10.0.0.2 22", UI_LEAF_PRINT_URL: "0" },
+        _stderrIsTTY: true,
+        view: "trivial",
+        viewsRoot: VIEWS_ROOT,
+        data: {},
+        port: 0,
+        openBrowser: true,
+        heartbeatTimeoutMs: 75_000,
+        startupGraceMs: 0,
+        silent: true,
+        _opener: async () => {},
+      });
+
+      const out = stderr.output();
+      expect(out).toContain("SSH session detected");
+      expect(out).not.toContain("#token=");
     },
     30_000,
   );
