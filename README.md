@@ -312,6 +312,24 @@ changes: the env var is read by the mount itself, and the notice goes to stderr,
 which spawning CLIs typically inherit. Explicit `openBrowser: false` is
 different — it means the caller owns the UX, so nothing is printed.
 
+The `#token=` URL is printed **only when stderr is a terminal**, so the token
+does not end up in log files, CI output or a parent process's captured stderr.
+Off a terminal the notice shows the fragment-free URL and the tunnel hint
+instead. The JS wrapper forwards the binary's stderr through a pipe, so when
+its own stderr is a terminal (and `silent` is off) it tells the binary to print
+the URL anyway; CLIs built on `mount()` keep working unchanged in an SSH
+terminal.
+
+| `UI_LEAF_PRINT_URL` | Token URL in the notice |
+|---|---|
+| unset | only when stderr is a terminal |
+| `1` (any value but `0`/`false`/`no`) | always, even into a pipe or log |
+| `0` / `false` / `no` | never |
+
+Set `UI_LEAF_PRINT_URL=1` if you scrape the URL from a non-terminal stderr,
+e.g. a smoke test that spawns the binary with `UI_LEAF_NO_OPEN=1` and reads
+the token to call `/api/data`.
+
 ## JS wrapper API
 
 The `@openthink/ui-leaf` package wraps the binary's stdio protocol in an
@@ -352,7 +370,7 @@ the rejection's `cause` carries the binary's exit reason.
 | `mutations` | `Record<string, (args) => Promise<unknown>>` | `{}` | Map of named mutation handlers the view is allowed to call. Keys are declared to the binary as the allowed-mutation list; unknown names return 404. |
 | `title` | `string` | `"ui-leaf"` | Browser tab title. |
 | `port` | `number` | `5810` | TCP port to bind. Auto-bumps if busy; the bound port is reflected on `view.port`/`view.url`. Pass `0` to let the OS pick. |
-| `openBrowser` | `boolean` | `true` | Open the browser when ready. Set `false` for headless / smoke-test use; the URL is still available on `view.url`. Even when `true`, the launch is suppressed by `UI_LEAF_NO_OPEN` or an SSH session (the tokened URL is printed to stderr instead — see [Remote / SSH sessions](#remote--ssh-sessions-ui_leaf_no_open)). |
+| `openBrowser` | `boolean` | `true` | Open the browser when ready. Set `false` for headless / smoke-test use; the URL is still available on `view.url`. Even when `true`, the launch is suppressed by `UI_LEAF_NO_OPEN` or an SSH session (a notice goes to stderr instead, with the tokened URL when stderr is a terminal or `UI_LEAF_PRINT_URL=1` — see [Remote / SSH sessions](#remote--ssh-sessions-ui_leaf_no_open)). |
 | `shell` | `"tab"` \| `"app"` | `"tab"` | `"tab"` opens in the user's default browser. `"app"` tries Chromium's `--app` mode (Chrome / Edge / Brave) for a chromeless window; falls back to `"tab"` on Safari, Firefox, or if no Chromium is installed. In `"app"` mode the mount owns that Chrome: when it exits, or its last window closes (Chrome lingering with no windows on macOS), ui-leaf quits it and `closed` resolves with `"browser"`. |
 | `windowSize` | `{ width: number; height: number }` | _none_ | Initial Chrome window size in CSS pixels for `shell: "app"`. Ignored in `"tab"` mode. |
 | `windowPosition` | `{ x: number; y: number }` | _none_ | Initial Chrome window position in screen CSS pixels for `shell: "app"` (`--window-position=x,y`). Pairs with `windowSize` for tiled / second-screen layouts; coordinates may be negative on multi-monitor setups. Ignored in `"tab"` mode. |

@@ -200,10 +200,11 @@ async function runBinaryRoundtrip(binaryPath: string, viewsRoot: string): Promis
   await new Promise<void>((resolveDone, rejectDone) => {
     // UI_LEAF_NO_OPEN=1 + openBrowser: true makes the binary print the
     // tokened launch URL to stderr instead of opening a browser; the token
-    // is needed to read the token-gated /api/data.
+    // is needed to read the token-gated /api/data. stderr is a pipe here,
+    // so UI_LEAF_PRINT_URL=1 opts in to printing the token off a TTY.
     const child = spawn(binaryPath, ["mount"], {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, UI_LEAF_NO_OPEN: "1" },
+      env: { ...process.env, UI_LEAF_NO_OPEN: "1", UI_LEAF_PRINT_URL: "1" },
     });
     let stderrBuf = "";
     child.stderr.on("data", (chunk: Buffer) => {
@@ -216,7 +217,7 @@ async function runBinaryRoundtrip(binaryPath: string, viewsRoot: string): Promis
         if (m?.[1]) return m[1];
         await new Promise((r) => setTimeout(r, 100));
       }
-      throw new Error("binary round-trip: tokened URL never printed to stderr (UI_LEAF_NO_OPEN)");
+      throw new Error("binary round-trip: tokened URL never printed to stderr (UI_LEAF_NO_OPEN + UI_LEAF_PRINT_URL)");
     };
 
     const config = JSON.stringify({

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 
-import { spawnUiLeaf } from "../src/spawn.ts";
+import { childEnv, spawnUiLeaf } from "../src/spawn.ts";
 import type { OutboundMessage, SpawnConfig } from "../src/protocol.ts";
 
 const MOCK_BINARY_TS = path.resolve(
@@ -403,5 +403,24 @@ describe("kill", () => {
       // The mock emits closed:signal; observedCloseReason wins over killRequested.
       expect(["signal", "killed"]).toContain(exit.reason);
     }
+  });
+});
+
+describe("childEnv (UI_LEAF_PRINT_URL pass-through)", () => {
+  test("TTY stderr + forwarding → sets UI_LEAF_PRINT_URL=1", () => {
+    expect(childEnv({ PATH: "/bin" }, false, true).UI_LEAF_PRINT_URL).toBe("1");
+  });
+
+  test("non-TTY stderr → leaves it unset", () => {
+    expect(childEnv({ PATH: "/bin" }, false, false).UI_LEAF_PRINT_URL).toBeUndefined();
+  });
+
+  test("silent (stderr not forwarded) → leaves it unset", () => {
+    expect(childEnv({ PATH: "/bin" }, true, true).UI_LEAF_PRINT_URL).toBeUndefined();
+  });
+
+  test("caller's explicit value always wins", () => {
+    expect(childEnv({ UI_LEAF_PRINT_URL: "0" }, false, true).UI_LEAF_PRINT_URL).toBe("0");
+    expect(childEnv({ UI_LEAF_PRINT_URL: "1" }, true, false).UI_LEAF_PRINT_URL).toBe("1");
   });
 });
