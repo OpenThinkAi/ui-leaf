@@ -20,7 +20,7 @@ The mount server now sends `X-Frame-Options: DENY` and `X-Content-Type-Options: 
 **What you must do:** only if you deliberately frame a view in another page. Under `csp: "off"` that is now blocked. Pass a raw CSP string that sets `frame-ancestors` to the origins allowed to frame it; browsers honour `frame-ancestors` over `X-Frame-Options`.
 
 ```js
-await mount({ view: "report", viewsRoot, data, csp: "default-src 'self'; frame-ancestors http://127.0.0.1:3000" });
+await mount({ view: "report", viewsRoot, data, csp: "default-src 'self'; frame-ancestors <your-embedding-origin>" });
 ```
 
 Views that are not framed need no change.
@@ -36,12 +36,12 @@ From 1.9.0 the `#token=` URL is printed only when stderr is a terminal. Into a p
 | `UI_LEAF_PRINT_URL` | Token URL in the notice |
 |---|---|
 | unset | only when stderr is a terminal |
-| `1` (any value but `0`/`false`/`no`) | always, even into a pipe or log |
+| any other value, e.g. `1` | always, even into a pipe or log |
 | `0` / `false` / `no` | never |
 
 The JS wrapper reads the binary's stderr through a pipe, so when its own stderr is a terminal and `silent` is off it sets `UI_LEAF_PRINT_URL=1` for the binary. CLIs built on `mount()` keep showing the URL in an SSH terminal with no change.
 
-**What you must do:** only if you spawn the binary, or a CLI built on `mount()`, with stderr captured and parse the token out of it (for example a smoke test that sets `UI_LEAF_NO_OPEN=1` and calls `/api/data`). Set `UI_LEAF_PRINT_URL=1` in that process's environment.
+**What you must do:** only if you spawn the binary, or a CLI built on `mount()`, with stderr captured and parse the token out of it (for example a smoke test that sets `UI_LEAF_NO_OPEN=1` and calls `/api/data`). Set `UI_LEAF_PRINT_URL=1` in that process's environment. Do that only where the captured output stays private: in CI logs or shared log files it puts the token back where this release keeps it out.
 
 ---
 
