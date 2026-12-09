@@ -33,7 +33,9 @@ the roadmap; today, non-Node callers drive the binary directly over stdio (see
 > receives `update`/`patch` data over the token-gated `/events` stream. A local
 > process that fetches `GET /` without the token gets no data. The data stays
 > in the ui-leaf process's memory for the mount lifetime and is never written
-> to disk by ui-leaf.
+> to disk by ui-leaf. Two opt-in settings relax this: `csp: "off"` (or a
+> looser `csp`) lets the view send data to other origins, and `debugPort`
+> lets any local process read the page, including its data and token.
 
 ## Install
 
@@ -286,7 +288,7 @@ Use `debugPort` only on a single-user machine whose local processes you
 trust, and only while you need it. **Do not combine it with a persistent
 `profile` holding sensitive logged-in sessions** (banking, health, work SSO).
 Use a throwaway profile (omit `profile`) or a dedicated profile used only for
-the page you are automating.
+the page you are automating. ui-leaf writes a warning to stderr on every launch that combines the two.
 
 ### Remote / SSH sessions (`UI_LEAF_NO_OPEN`)
 
@@ -357,7 +359,7 @@ the rejection's `cause` carries the binary's exit reason.
 | `extensions` | `string[]` | _none_ | Absolute paths to unpacked Chrome extension dirs to load into the `shell: "app"` window (`--load-extension` + `--disable-extensions-except`), e.g. a content-script overlay on a third-party page. Dirs that don't exist are skipped with a stderr warning. Ignored in `"tab"` mode. **Note:** Chrome 149+ disabled `--load-extension` from the command line — use `debugPort` (CDP) to augment pages on current Chrome. |
 | `debugPort` | `number` | _none_ | Opt-in remote-debugging port for `shell: "app"` (`--remote-debugging-port=<n>`, bound to `127.0.0.1`) so a host process can attach over the Chrome DevTools Protocol — e.g. inject an overlay onto a page you don't control via `Page.addScriptToEvaluateOnNewDocument` / `Runtime.evaluate`. Integer 1–65535; loopback-only. If the port is already in use, Chrome launches but may fail to bind the endpoint — pick a free port. Ignored in `"tab"` mode. **Security:** the port has no authentication, and loopback-only is not a boundary. Any local process, under any user account, gets full DevTools control: it can run JavaScript in the page, read cookies and storage, and read the ui-leaf token from the page URL. Don't combine it with a `profile` that holds sensitive logged-in sessions, and don't use it on shared machines. See [`debugPort` exposes the browser](#debugport-exposes-the-browser). |
 | `profile` | `{ dir: string }` | _none_ | Opt-in persistent browser profile for `shell: "app"`. `dir` is used as Chrome's `--user-data-dir` (created on first use, never deleted on unmount) so login-gated views keep their session across launches. Pass an absolute path; use a distinct `dir` per concurrent app-mode mount (a second launch on a busy `dir` hands off to the running Chrome and exits, which closes that mount with reason `"browser"`). Ignored in `"tab"` mode. |
-| `csp` | `"strict"` \| `"external-assets"` \| `"off"` \| `string` | `"strict"` | Content-Security-Policy preset. `"strict"` enforces the broker principle in the browser and allows no external origins (`connect-src 'self'`, `form-action 'self'`, images/fonts/styles from the server or `data:` only, `frame-ancestors 'none'`); `"external-assets"` also allows HTTPS images, fonts and stylesheets; `"off"` removes the header; a raw string takes full control. |
+| `csp` | `"strict"` \| `"external-assets"` \| `"off"` \| `string` | `"strict"` | Content-Security-Policy preset. `"strict"` enforces the broker principle in the browser and allows no external origins (`connect-src 'self'`, `form-action 'self'`, images/fonts/styles from the server or `data:` only, `frame-ancestors 'none'`); `"external-assets"` also allows HTTPS images, fonts and stylesheets; `"off"` removes the header; a raw string takes full control. Every response also carries `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff` whatever this is set to (a raw CSP with its own `frame-ancestors` takes precedence over `X-Frame-Options`). |
 | `allowedHosts` | `string[]` | `[]` | Extra hostnames accepted in `Host`/`Origin` headers beyond the built-in loopback set (`localhost`, `127.0.0.1`, `[::1]`). Use for `/etc/hosts` aliases; do **not** add public DNS names. |
 | `heartbeatTimeoutMs` | `number` | `15000` | Browser silence (ms) after which `disconnected` fires (3× the page's 5s heartbeat, so one late/clamped beat never flaps). Does **not** terminate the mount — only signals. Raise to `>= 65000` for windows kept hidden/minimized > 5 min (Chrome intensive timer throttling). |
 | `startupGraceMs` | `number` | `30000` | Grace period (ms) after server start before the heartbeat watcher arms. |

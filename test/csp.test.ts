@@ -194,6 +194,9 @@ describe("CSP", () => {
       try {
         const resp = await fetch(view.url);
         expect(resp.headers.get("content-security-policy")).toBeNull();
+        // Anti-framing + nosniff do not depend on the CSP preset.
+        expect(resp.headers.get("x-frame-options")).toBe("DENY");
+        expect(resp.headers.get("x-content-type-options")).toBe("nosniff");
       } finally {
         await view.close();
       }
