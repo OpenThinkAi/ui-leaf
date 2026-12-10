@@ -74,7 +74,7 @@ function emitLine(obj: Record<string, unknown>, splitAfter?: number): void {
 // against everything ever received let the second step short-circuit on the
 // first message, emit its reply early, and race the wrapper's serialised
 // view-op queue whenever the pipe delivered both replies in one chunk.)
-const unclaimedInbound: Array<{ type: string; line: unknown }> = [];
+const unclaimedInbound: string[] = [];
 const inboundWaiters: Array<{
   type: string;
   resolve: () => void;
@@ -103,7 +103,7 @@ rl.on("line", (line) => {
     });
     return;
   }
-  // Post-config: log the inbound line so wait-for can match by type.
+  // Post-config: hand the message to a wait-for step by type.
   const msgType =
     typeof parsed === "object" && parsed !== null
       ? String((parsed as { type?: unknown }).type ?? "")
@@ -115,7 +115,7 @@ rl.on("line", (line) => {
     clearTimeout(w.timer);
     w.resolve();
   } else {
-    unclaimedInbound.push({ type: msgType, line: parsed });
+    unclaimedInbound.push(msgType);
   }
 });
 
@@ -148,16 +148,23 @@ async function runScript(): Promise<void> {
       process.exit(step.code);
     } else if (step.kind === "wait-for") {
       // Already received (and not claimed by an earlier step)? Consume it.
-      const i = unclaimedInbound.findIndex((m) => m.type === step.type);
+      const i = unclaimedInbound.indexOf(step.type);
       if (i >= 0) {
         unclaimedInbound.splice(i, 1);
         continue;
       }
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          reject(new Error(`mock: timed out waiting for ${step.type}`));
-        }, step.timeoutMs ?? 2000);
-        inboundWaiters.push({ type: step.type, resolve, reject, timer });
+        const waiter = {
+          type: step.type,
+          resolve,
+          reject,
+          timer: setTimeout(() => {
+            const i = inboundWaiters.indexOf(waiter);
+            if (i >= 0) inboundWaiters.splice(i, 1);
+            reject(new Error(`mock: timed out waiting for ${step.type}`));
+          }, step.timeoutMs ?? 2000),
+        };
+        inboundWaiters.push(waiter);
       });
     }
   }
