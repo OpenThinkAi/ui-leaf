@@ -68,7 +68,13 @@ function emitLine(obj: Record<string, unknown>, splitAfter?: number): void {
   }
 }
 
-const inboundLog: Array<{ type: string; line: unknown }> = [];
+// Inbound messages no wait-for step has claimed yet. Each wait-for step
+// consumes exactly one matching message, so a script with two
+// `wait-for view` steps waits for two distinct `view` messages. (Matching
+// against everything ever received let the second step short-circuit on the
+// first message, emit its reply early, and race the wrapper's serialised
+// view-op queue whenever the pipe delivered both replies in one chunk.)
+const unclaimedInbound: string[] = [];
 const inboundWaiters: Array<{
   type: string;
   resolve: () => void;
@@ -97,21 +103,19 @@ rl.on("line", (line) => {
     });
     return;
   }
-  // Post-config: log the inbound line so wait-for can match by type.
+  // Post-config: hand the message to a wait-for step by type.
   const msgType =
     typeof parsed === "object" && parsed !== null
       ? String((parsed as { type?: unknown }).type ?? "")
       : "";
-  inboundLog.push({ type: msgType, line: parsed });
-
-  // Resolve any matching waiters.
-  for (let i = inboundWaiters.length - 1; i >= 0; i--) {
-    const w = inboundWaiters[i]!;
-    if (w.type === msgType) {
-      clearTimeout(w.timer);
-      w.resolve();
-      inboundWaiters.splice(i, 1);
-    }
+  // Hand the message to the oldest matching waiter, else keep it unclaimed.
+  const i = inboundWaiters.findIndex((w) => w.type === msgType);
+  if (i >= 0) {
+    const w = inboundWaiters.splice(i, 1)[0]!;
+    clearTimeout(w.timer);
+    w.resolve();
+  } else {
+    unclaimedInbound.push(msgType);
   }
 });
 
@@ -143,13 +147,24 @@ async function runScript(): Promise<void> {
       await flushStdout();
       process.exit(step.code);
     } else if (step.kind === "wait-for") {
-      // Did we already receive it?
-      if (inboundLog.some((m) => m.type === step.type)) continue;
+      // Already received (and not claimed by an earlier step)? Consume it.
+      const i = unclaimedInbound.indexOf(step.type);
+      if (i >= 0) {
+        unclaimedInbound.splice(i, 1);
+        continue;
+      }
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          reject(new Error(`mock: timed out waiting for ${step.type}`));
-        }, step.timeoutMs ?? 2000);
-        inboundWaiters.push({ type: step.type, resolve, reject, timer });
+        const waiter = {
+          type: step.type,
+          resolve,
+          reject,
+          timer: setTimeout(() => {
+            const i = inboundWaiters.indexOf(waiter);
+            if (i >= 0) inboundWaiters.splice(i, 1);
+            reject(new Error(`mock: timed out waiting for ${step.type}`));
+          }, step.timeoutMs ?? 2000),
+        };
+        inboundWaiters.push(waiter);
       });
     }
   }
